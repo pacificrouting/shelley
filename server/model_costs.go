@@ -7,6 +7,23 @@ import (
 	"shelley.exe.dev/models/modelsdev"
 )
 
+// lookupCost resolves a model's pricing (USD per million tokens). Pricing the
+// model's own source published for this endpoint wins over the models.dev
+// snapshot: models.dev prices a provider's catalog globally, so for a model
+// reached through an LLM integration it can be stale, missing, or describe a
+// different reseller of the same model. found is false when neither source
+// knows the model.
+func (s *Server) lookupCost(endpoint, model string) (modelsdev.Cost, bool) {
+	if p, ok := s.llmManager.(interface {
+		GetModelPricing(string, string) (modelsdev.Cost, string, string, bool)
+	}); ok {
+		if c, _, _, found := p.GetModelPricing(endpoint, model); found {
+			return c, true
+		}
+	}
+	return modelsdev.LookupCost(endpoint, model)
+}
+
 // handleModelCosts resolves pricing (USD per million tokens) for a batch of
 // (model, url) pairs seen in a conversation's usage data. Models without
 // pricing map to null.
@@ -25,7 +42,7 @@ func (s *Server) handleModelCosts(w http.ResponseWriter, r *http.Request) {
 		if m.Model == "" {
 			continue
 		}
-		if c, found := modelsdev.LookupCost(m.URL, m.Model); found {
+		if c, found := s.lookupCost(m.URL, m.Model); found {
 			costs[m.Model] = &c
 		} else {
 			costs[m.Model] = nil
@@ -87,7 +104,7 @@ func (s *Server) handleSubagentUsage(w http.ResponseWriter, r *http.Request, con
 		resp.LLMCalls++
 		resp.ReportedUsd += costUsd
 
-		cost, found := modelsdev.LookupCost(url, model)
+		cost, found := s.lookupCost(url, model)
 		var rates modelsdev.Cost
 		if found {
 			// The prompt is everything sent to the model: fresh input plus the

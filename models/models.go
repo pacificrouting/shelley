@@ -145,6 +145,13 @@ type Built struct {
 	// DefaultReasoningLevel, when the service supports it, replaces the
 	// service's own default reasoning level.
 	DefaultReasoningLevel string
+
+	// Pricing is the rate card the source published for this model at this
+	// endpoint (USD per million tokens), when it publishes one. It is
+	// authoritative for this (endpoint, wire model) pair and overrides the
+	// models.dev snapshot, which prices a provider's catalog globally and so
+	// can be stale or belong to a different reseller of the same model.
+	Pricing *modelsdev.Cost
 }
 
 // Transcription models used for recordings: TranscriptionTextModel produces
@@ -524,6 +531,7 @@ type serviceEntry struct {
 	// defaultReasoning replaces the service's default reasoning level;
 	// ThinkingLevelDefault keeps the service's own.
 	defaultReasoning llm.ThinkingLevel
+	pricing          *modelsdev.Cost
 }
 
 // ConfigInfo is an optional interface that services can implement to provide configuration details for logging
@@ -719,6 +727,7 @@ func (m *Manager) registerBuiltModelsLocked(built []Built) {
 			baseURL:         b.BaseURL,
 			apiType:         b.APIType,
 			apiModelName:    b.APIModelName,
+			pricing:         b.Pricing,
 		}
 		if level := llm.ParseThinkingLevel(b.DefaultReasoningLevel); slices.Contains(llm.SupportedReasoningLevels(b.Service), level) {
 			entry.defaultReasoning = level
@@ -914,9 +923,47 @@ func (m *Manager) GetTranscriptionModels(modelName string) ([]TranscriptionModel
 	return result, nil
 }
 
+// sameEndpoint reports whether endpoint lives under baseURL. The match is on
+// whole path segments so "https://llm.example" never claims
+// "https://llm.example.evil.com" or "https://llm.example-2/v1".
+func sameEndpoint(endpoint, baseURL string) bool {
+	endpoint = strings.TrimSuffix(endpoint, "/")
+	baseURL = strings.TrimSuffix(baseURL, "/")
+	if baseURL == "" {
+		return false
+	}
+	if !strings.HasPrefix(endpoint, baseURL) {
+		return false
+	}
+	return len(endpoint) == len(baseURL) || endpoint[len(baseURL)] == '/'
+}
+
 func (m *Manager) HasModel(modelID string) bool {
 	_, err := m.lookupService(modelID)
 	return err == nil
+}
+
+// GetModelPricing returns the rate card a model's source published for it at
+// (endpoint, wireModelName), plus the model's current wire name and base URL.
+// ok is false when no configured model matches, or when the model's source
+// published no pricing. Callers fall back to models.dev when it is false.
+func (m *Manager) GetModelPricing(endpoint, wireModelName string) (pricing modelsdev.Cost, apiModelName, baseURL string, ok bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, id := range m.modelOrder {
+		entry, found := m.services[id]
+		if !found || entry.pricing == nil {
+			continue
+		}
+		if entry.apiModelName != wireModelName {
+			continue
+		}
+		if !sameEndpoint(endpoint, entry.baseURL) {
+			continue
+		}
+		return *entry.pricing, entry.apiModelName, entry.baseURL, true
+	}
+	return modelsdev.Cost{}, "", "", false
 }
 
 // ModelInfo contains display name, provider metadata, and release date for a model.

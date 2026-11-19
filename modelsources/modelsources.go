@@ -223,6 +223,12 @@ func Build(catalog []models.Model, sources []Source, httpc *http.Client, logger 
 				if m.ID == src.integration.PreferredModel {
 					reasoning = src.integration.PreferredReasoning
 				}
+				var pricing *modelsdev.Cost
+				if m.Upstream != nil && m.Upstream.Pricing != nil {
+					if c, ok := m.Upstream.Pricing.cost(); ok {
+						pricing = &c
+					}
+				}
 				out = append(out, models.Built{
 					ID:              id,
 					Aliases:         aliases[i],
@@ -238,6 +244,7 @@ func Build(catalog []models.Model, sources []Source, httpc *http.Client, logger 
 					APIModelName:    m.apiModelName(),
 
 					DefaultReasoningLevel: reasoning,
+					Pricing:               pricing,
 				})
 				logger.Debug("Materialized integration model", "id", id, "source", src.label)
 			}
@@ -559,9 +566,35 @@ type IntegrationModelExeDev struct {
 // IntegrationModelUpstream describes one model's controls at the integration's
 // endpoint. It applies neither to other models there nor to this model elsewhere.
 type IntegrationModelUpstream struct {
-	APIType           string   `json:"api_type,omitempty"`
-	SupportsReasoning *bool    `json:"supports_reasoning,omitempty"`
-	ReasoningLevels   []string `json:"reasoning_levels,omitempty"`
+	APIType           string                   `json:"api_type,omitempty"`
+	SupportsReasoning *bool                    `json:"supports_reasoning,omitempty"`
+	ReasoningLevels   []string                 `json:"reasoning_levels,omitempty"`
+	Pricing           *IntegrationModelPricing `json:"pricing,omitempty"`
+}
+
+// IntegrationModelPricing is the rate card an integration publishes for one
+// model, in USD per million tokens. It mirrors the upstream provider's own
+// /v1/models pricing object, which models.json passes through verbatim.
+type IntegrationModelPricing struct {
+	InputTokenPricePer1M       float64 `json:"inputTokenPricePer1M"`
+	CachedInputTokenPricePer1M float64 `json:"cachedInputTokenPricePer1M"`
+	OutputTokenPricePer1M      float64 `json:"outputTokenPricePer1M"`
+	RequestPrice               float64 `json:"requestPrice"`
+}
+
+// cost converts the published rate card into the shape the cost handlers use.
+// A rate card that prices nothing usable yields false, so the caller falls
+// back to models.dev rather than claiming the model is free.
+func (p *IntegrationModelPricing) cost() (modelsdev.Cost, bool) {
+	cost := modelsdev.Cost{
+		Input:     p.InputTokenPricePer1M,
+		Output:    p.OutputTokenPricePer1M,
+		CacheRead: p.CachedInputTokenPricePer1M,
+	}
+	if cost.Input == 0 && cost.Output == 0 && cost.CacheRead == 0 {
+		return modelsdev.Cost{}, false
+	}
+	return cost, true
 }
 
 func (m IntegrationModel) reasoningOverride() *modelsdev.ReasoningCapabilities {
