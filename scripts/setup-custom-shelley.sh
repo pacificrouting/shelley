@@ -35,8 +35,8 @@ git reset --hard origin/custom
 
 make build-custom
 
-# Side-by-side install over the running binary, then restart Shelley.
-sudo -n cp -p /usr/local/bin/shelley /usr/local/bin/shelley.new 2>/dev/null || true
+# Side-by-side install over the running binary (a running binary cannot be
+# overwritten in place), then restart Shelley.
 sudo -n cp bin/shelley /usr/local/bin/shelley.new
 sudo -n mv /usr/local/bin/shelley.new /usr/local/bin/shelley
-sudo -n systemctl restart shelley.service || sudo -n systemctl start shelley.service || true
+sudo -n systemctl restart shelley.service || true
