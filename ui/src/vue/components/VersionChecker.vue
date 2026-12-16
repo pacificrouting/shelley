@@ -401,13 +401,17 @@ async function handleRebaseUpgrade() {
   startingRebase.value = true;
   upgradeError.value = null;
   const dir = info.customization_dir;
+  // A fork checkout tracks mainline from upstream/main; a plain clone, from
+  // origin/main. The server picks the ref the checkout actually has.
+  const mainline = info.mainline_ref || "origin/main";
+  const remote = mainline.split("/")[0];
   const prompt =
     `This Shelley server is a customized build based on ${info.current_tag || "an unknown release"}; ` +
     `mainline is now at ${info.latest_tag}. Using the customizing-shelley skill, upgrade it: ` +
     (dir
-      ? `in ${dir}, fetch origin and rebase the customization branch onto origin/main, `
+      ? `in ${dir}, fetch ${remote} and rebase the customization branch onto ${mainline}, `
       : `the customization checkout is missing, so recreate it at the skill's canonical location, ` +
-        `then fetch origin and rebase the customization branch onto origin/main, `) +
+        `then fetch ${remote} and rebase the customization branch onto ${mainline}, `) +
     `resolving conflicts carefully, then rebuild with 'make build-custom', run relevant tests, ` +
     `and offer to install the new binary` +
     (info.executable_path ? ` (the running server is ${info.executable_path})` : ``) +

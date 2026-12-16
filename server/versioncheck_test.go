@@ -347,6 +347,50 @@ func TestCustomCommits(t *testing.T) {
 	}
 }
 
+// A fork checkout has an upstream remote: mainline is upstream/main, and the
+// commits carried on custom are those on top of it, not on top of the fork's
+// (stale) origin/main.
+func TestCustomCommitsFork(t *testing.T) {
+	t.Parallel()
+	if ref := mainlineRef(""); ref != "" {
+		t.Errorf("mainlineRef(\"\") = %q; want empty", ref)
+	}
+
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-b", "main")
+	git("remote", "add", "origin", "https://example.com/fork.git")
+	git("remote", "add", "upstream", "https://example.com/upstream.git")
+	git("commit", "--allow-empty", "-m", "mainline commit A")
+	git("update-ref", "refs/remotes/origin/main", "main")
+	git("update-ref", "refs/remotes/upstream/main", "main")
+	// Upstream advances to B; the fork (origin/main) is still at A.
+	git("commit", "--allow-empty", "-m", "mainline commit B")
+	git("update-ref", "refs/remotes/upstream/main", "main")
+	// custom is rebased onto upstream/main and carries one commit of its own.
+	git("checkout", "-b", "custom")
+	git("commit", "--allow-empty", "-m", "custom: fork tweak")
+
+	if ref := mainlineRef(dir); ref != "upstream/main" {
+		t.Fatalf("mainlineRef = %q; want upstream/main", ref)
+	}
+	// The fork's origin/main is stale at A, so it would count mainline commit
+	// B as custom too; upstream/main is at B, leaving just the one commit.
+	commits := customCommits(dir)
+	if len(commits) != 1 || commits[0].Message != "custom: fork tweak" {
+		t.Fatalf("customCommits = %v; want just the custom commit on top of upstream/main", commits)
+	}
+}
+
 func TestVersionCheckerCache(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Keep this test serial: the metadata requests use http.DefaultClient.

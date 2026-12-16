@@ -38,9 +38,11 @@ build-noui: exe-scroll templates
 
 # Build a customized Shelley binary (see the customizing-shelley skill).
 # Stamps the release tag this branch diverged from (latest release tag at the
-# merge-base with origin/main) and marks the build as customized, so the
-# version dialog knows the build has diverged from mainline and offers
-# rebase-style upgrades instead of binary self-updates.
+# merge-base with mainline: upstream/main when the checkout has an upstream
+# remote, i.e. a fork whose origin is the user's fork, else origin/main) and
+# marks the build as customized, so the version dialog knows the build has
+# diverged from mainline and offers rebase-style upgrades instead of binary
+# self-updates.
 build-custom: exe-scroll ui templates
 	@set -e; \
 	CANON="$$HOME/.config/shelley/shelley-customization"; \
@@ -48,10 +50,12 @@ build-custom: exe-scroll ui templates
 	if [ "$$COMMON" != "$$(git -C "$$CANON" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then \
 		echo "warning: building outside $$CANON and its worktrees; the version dialog's rebase-upgrade flow assumes that checkout" >&2; \
 	fi; \
-	git fetch --tags origin main; \
-	BASE=$$(git merge-base HEAD origin/main); \
+	MAINLINE=origin; \
+	if git remote get-url upstream >/dev/null 2>&1; then MAINLINE=upstream; fi; \
+	git fetch --tags "$$MAINLINE" main; \
+	BASE=$$(git merge-base HEAD "$$MAINLINE/main"); \
 	TAG=$$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$$BASE") || { \
-		echo "error: no release tag reachable from the merge-base with origin/main; is this a shallow clone? (need a full clone with tags)" >&2; \
+		echo "error: no release tag reachable from the merge-base with $$MAINLINE/main; is this a shallow clone? (need a full clone with tags)" >&2; \
 		exit 1; \
 	}; \
 	SHA=$$(git rev-parse --short HEAD); \

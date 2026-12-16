@@ -488,6 +488,7 @@ export interface VersionInfo {
   customized: boolean; // True for user-customized builds (upgrade via rebase)
   dev_build?: boolean; // True for local builds without a release tag; these never auto-upgrade
   customization_dir?: string; // Canonical customization checkout (~/.config/shelley/shelley-customization)
+  mainline_ref?: string; // Remote-tracking ref the custom branch rebases onto (e.g. "upstream/main" or "origin/main")
   custom_commits?: CommitInfo[]; // Commits the customization branch carries on top of mainline
   download_url?: string;
   executable_path?: string;

@@ -17,6 +17,18 @@ cd ~/.config/shelley/shelley-customization
 git checkout -b custom
 ```
 
+When the user works from a fork, clone their fork and add the upstream repository as a remote:
+
+```
+git clone https://github.com/<user>/shelley ~/.config/shelley/shelley-customization
+cd ~/.config/shelley/shelley-customization
+git remote add upstream https://github.com/boldsoftware/shelley
+git fetch upstream --tags
+git checkout custom
+```
+
+With an `upstream` remote, `upstream/main` is mainline and `origin` is the user's fork; without one, `origin/main` is mainline. The build, the version check and the rebase flow all follow that rule (`mainline_ref` in the version-check response names the ref in use).
+
 If it already exists, work on its `custom` branch. Keep all customizations as clean, well-described commits on `custom` — the upgrade flow rebases this branch, so avoid uncommitted work.
 
 Avoid altering existing database schema (`db/schema/`) or existing migrations: mainline adds migrations constantly, and edits to shared tables are the likeliest source of painful rebase conflicts (and can diverge the user's database from what mainline migrations expect). If a customization needs to store data, add a new migration creating a *new* table instead of adding columns to existing ones.
@@ -70,8 +82,9 @@ When Shelley is customized, the version dialog's upgrade button starts a convers
 
 ```
 cd ~/.config/shelley/shelley-customization
-git fetch origin main --tags
-git rebase origin/main custom
+remote=origin; git remote get-url upstream >/dev/null 2>&1 && remote=upstream
+git fetch "$remote" main --tags
+git rebase "$remote/main" custom
 ```
 
 Resolve conflicts thoughtfully — you have the user's customization commits and their messages for context; ask the user when intent is unclear. Then install and restart as above.

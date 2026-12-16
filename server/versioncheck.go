@@ -55,6 +55,7 @@ type VersionInfo struct {
 	Customized          bool         `json:"customized"`    // True for user-customized builds (see customizing-shelley skill)
 	DevBuild            bool         `json:"dev_build"`     // True for local builds without a release tag; these never auto-upgrade
 	CustomizationDir    string       `json:"customization_dir,omitempty"`
+	MainlineRef         string       `json:"mainline_ref,omitempty"`   // Branch (e.g. "upstream/main" or "origin/main") the custom branch rebases onto
 	CustomCommits       []CommitInfo `json:"custom_commits,omitempty"` // Commits the customization branch carries on top of mainline
 	DownloadURL         string       `json:"download_url,omitempty"`
 	ExecutablePath      string       `json:"executable_path,omitempty"`
@@ -142,16 +143,32 @@ func existingCustomizationDir() string {
 	return ""
 }
 
+// mainlineRef returns the remote-tracking ref the customization branch
+// tracks mainline from: upstream/main when the checkout has an upstream remote
+// (a fork setup, where origin is the user's fork), else origin/main. The empty
+// string means dir is not a git checkout.
+func mainlineRef(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	if out, err := exec.Command("git", "-C", dir, "rev-parse", "--verify", "--quiet",
+		"refs/remotes/upstream/main").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
+		return "upstream/main"
+	}
+	return "origin/main"
+}
+
 // customCommits lists the commits the customization checkout carries on top
-// of mainline (reachable from HEAD but not origin/main), newest first. The
+// of mainline (reachable from HEAD but not the mainline ref), newest first. The
 // list is display-only; errors (no checkout, mid-rebase, missing remote ref)
 // just yield an empty list.
 func customCommits(dir string) []CommitInfo {
-	if dir == "" {
+	ref := mainlineRef(dir)
+	if ref == "" {
 		return nil
 	}
 	out, err := exec.Command("git", "-C", dir, "log", "-n", "50",
-		"--format=%h%x1f%s%x1f%an%x1f%aI", "origin/main..HEAD").Output()
+		"--format=%h%x1f%s%x1f%an%x1f%aI", ref+"..HEAD").Output()
 	if err != nil {
 		return nil
 	}
@@ -182,6 +199,7 @@ func baseVersionInfo() *VersionInfo {
 		Customized:          currentInfo.Customized,
 		DevBuild:            currentInfo.Tag == "" && !currentInfo.Customized,
 		CustomizationDir:    existingCustomizationDir(),
+		MainlineRef:         mainlineRef(existingCustomizationDir()),
 		ExecutablePath:      execPath,
 		CheckedAt:           time.Now(),
 		RunningUnderSystemd: os.Getenv("INVOCATION_ID") != "",
@@ -594,7 +612,7 @@ func (vc *VersionChecker) DoUpgrade(ctx context.Context) error {
 	}
 
 	if version.GetInfo().Customized {
-		return fmt.Errorf("this is a customized build; upgrade by rebasing %s onto origin/main (see the customizing-shelley skill)", CustomizationDir())
+		return fmt.Errorf("this is a customized build; upgrade by rebasing %s onto %s (see the customizing-shelley skill)", CustomizationDir(), mainlineRef(CustomizationDir()))
 	}
 
 	// Get cached info or fetch fresh
