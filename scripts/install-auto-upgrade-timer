@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# install-auto-upgrade-timer installs and enables the daily, unattended
+# rebase-and-install timer for a customized Shelley build
+# (scripts/auto-upgrade-custom). It runs as exedev under systemd so it works
+# after a reboot without a logged-in user.
+set -euo pipefail
+
+unit_dir=/etc/systemd/system
+dir="${SHELLEY_CUSTOMIZATION_DIR:-$HOME/.config/shelley/shelley-customization}"
+url="${SHELLEY_URL:-http://localhost:9999}"
+
+sudo -n tee "$unit_dir/shelley-custom-upgrade.service" >/dev/null <<UNIT
+[Unit]
+Description=Shelley custom build: rebase onto upstream main and install
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=exedev
+Group=exedev
+Environment=HOME=/home/exedev
+Environment=USER=exedev
+Environment=SHELLEY_URL=$url
+# install-custom reads the executable path from $SHELLEY_URL/version-check and
+# falls back to /usr/local/bin/shelley only if that file is unset.
+Environment=SHELLEY_CUSTOMIZATION_DIR=$dir
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=$dir/scripts/auto-upgrade-custom
+TimeoutStartSec=1800
+Nice=10
+UNIT
+
+sudo -n tee "$unit_dir/shelley-custom-upgrade.timer" >/dev/null <<UNIT
+[Unit]
+Description=Daily Shelley custom build upgrade check
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=2h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+sudo -n systemctl daemon-reload
+sudo -n systemctl enable --now shelley-custom-upgrade.timer
+systemctl list-timers --no-pager shelley-custom-upgrade.timer

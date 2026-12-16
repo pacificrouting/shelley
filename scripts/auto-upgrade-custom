@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# auto-upgrade-custom rebases the customization branch onto upstream/main and
+# installs the rebuilt binary, unattended. It is the clean-rebase half of the
+# version dialog's upgrade for customized builds: when the rebase applies
+# without conflicts it runs scripts/install-custom (which builds, tests and
+# installs over the running binary; under systemd Shelley restarts into it
+# once idle). When the rebase conflicts it aborts it and leaves the upgrade to
+# the dialog's rebase conversation, which can resolve conflicts.
+#
+# Reads upstream/main, not origin/main: origin is the user's fork, upstream is
+# mainline (same rule as the version check's mainline_ref).
+#
+# Run daily by shelley-custom-upgrade.timer (see install-auto-upgrade-timer).
+set -euo pipefail
+
+dir="${SHELLEY_CUSTOMIZATION_DIR:-$HOME/.config/shelley/shelley-customization}"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+log() { printf '%s auto-upgrade-custom: %s\n' "$(date -Is)" "$*"; }
+
+# One run at a time; a concurrent run is fine to skip.
+mkdir -p "$HOME/.config/shelley"
+if [ -e "$HOME/.config/shelley/custom-auto-upgrade.off" ]; then
+	log "disabled by $HOME/.config/shelley/custom-auto-upgrade.off"
+	exit 0
+fi
+exec 9>"$HOME/.config/shelley/custom-auto-upgrade.lock"
+if ! flock -n 9; then
+	log "another run is in progress; skipping"
+	exit 0
+fi
+
+cd "$dir"
+
+if [ ! -d .git ] && ! git rev-parse --git-dir >/dev/null 2>&1; then
+	log "no customization checkout at $dir; skipping"
+	exit 0
+fi
+
+# Run as exedev; git needs a safe.directory match when the checkout's owner
+# differs (e.g. the unit runs as a different user than cloned it).
+git() { command git -c safe.directory='*' "$@"; }
+
+mainline=upstream
+if ! git remote get-url "$mainline" >/dev/null 2>&1; then mainline=origin; fi
+
+git fetch --quiet --tags "$mainline" main
+# Keep the mainline_ref the version check reports fresh too.
+git fetch --quiet --tags upstream main 2>/dev/null || true
+
+if git merge-base --is-ancestor "$mainline/main" custom; then
+	log "custom already contains $mainline/main; nothing to do"
+	exit 0
+fi
+
+# A rebase in progress, a dirty tree, or another branch checked out means a
+# person or conversation is working in the checkout; leave it alone.
+if [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+	log "rebase in progress; leaving it for the dialog"
+	exit 0
+fi
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+	log "working tree has changes; leaving the upgrade for a conversation"
+	exit 0
+fi
+branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+if [ "$branch" != custom ]; then
+	log "checked out branch is '$branch', not custom; skipping"
+	exit 0
+fi
+
+base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$(git merge-base HEAD "$mainline/main")" 2>/dev/null || true)
+latest=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$mainline/main" 2>/dev/null || true)
+if [ -n "$latest" ] && [ "$base" = "$latest" ]; then
+	log "no new release tag on $mainline/main (still $latest); nothing to do"
+	exit 0
+fi
+
+log "rebasing custom onto $mainline/main (from ${base:-unknown} to ${latest:-unknown})"
+if ! git rebase --quiet "$mainline/main" custom; then
+	git rebase --abort || true
+	log "rebase conflicted; aborted it and left the upgrade for the dialog"
+	exit 0
+fi
+
+# Record the rebased branch on the fork when the VM has push access; a VM
+# without credentials is normal, so this is best effort.
+git push --quiet origin custom 2>/dev/null || log "could not push custom to origin (continuing)"
+
+log "rebased cleanly onto $(git rev-parse --short "$mainline/main"); building and installing"
+scripts/install-custom
+log "installed $(git rev-parse --short HEAD); Shelley restarts into it when idle"

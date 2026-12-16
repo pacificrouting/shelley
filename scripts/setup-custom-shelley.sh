@@ -35,6 +35,9 @@ git reset --hard origin/custom
 
 make build-custom
 
+# Daily unattended rebase-and-install when a new mainline release lands.
+scripts/install-auto-upgrade-timer || true
+
 # Side-by-side install over the running binary (a running binary cannot be
 # overwritten in place), then restart Shelley.
 sudo -n cp bin/shelley /usr/local/bin/shelley.new
