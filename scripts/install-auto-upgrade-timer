@@ -22,8 +22,8 @@ Group=exedev
 Environment=HOME=/home/exedev
 Environment=USER=exedev
 Environment=SHELLEY_URL=$url
-# install-custom reads the executable path from $SHELLEY_URL/version-check and
-# falls back to /usr/local/bin/shelley only if that file is unset.
+# install-custom reads the executable path from SHELLEY_URL/version-check, so
+# the url above must be the one this VM's Shelley answers on.
 Environment=SHELLEY_CUSTOMIZATION_DIR=$dir
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStart=$dir/scripts/auto-upgrade-custom

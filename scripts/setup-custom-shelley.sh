@@ -36,7 +36,7 @@ git reset --hard origin/custom
 make build-custom
 
 # Daily unattended rebase-and-install when a new mainline release lands.
-scripts/install-auto-upgrade-timer || true
+scripts/install-auto-upgrade-timer || echo "WARNING: auto-upgrade timer was not installed" >&2
 
 # Side-by-side install over the running binary (a running binary cannot be
 # overwritten in place), then restart Shelley.
